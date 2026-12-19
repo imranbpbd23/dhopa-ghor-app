@@ -1,0 +1,108 @@
+{
+ "app": "ধোপা ঘর (Dhopa Ghor)",
+ "version": 1,
+ "updatedAt": "2026-12-19",
+ "pricePerItem": 20,
+ "pickupCharge": 30,
+ "freePickupMinItems": 10,
+ "expressExtraPerItem": 10,
+ "deliveryWorkingDays": "3-4",
+ "garments": [
+  {
+   "id": "pshirt",
+   "icon": "👮",
+   "name": "পুলিশ শার্ট",
+   "price": 20
+  },
+  {
+   "id": "ppant",
+   "icon": "👖",
+   "name": "পুলিশ প্যান্ট",
+   "price": 20
+  },
+  {
+   "id": "pcap",
+   "icon": "🧢",
+   "name": "পুলিশ ক্যাপ",
+   "price": 20
+  },
+  {
+   "id": "jacket",
+   "icon": "🧥",
+   "name": "জ্যাকেট / কোট",
+   "price": 20
+  },
+  {
+   "id": "cshirt",
+   "icon": "👔",
+   "name": "সিভিল শার্ট",
+   "price": 20
+  },
+  {
+   "id": "cpant",
+   "icon": "👖",
+   "name": "সিভিল প্যান্ট",
+   "price": 20
+  },
+  {
+   "id": "tshirt",
+   "icon": "👕",
+   "name": "টি-শার্ট",
+   "price": 20
+  },
+  {
+   "id": "trouser",
+   "icon": "👖",
+   "name": "ট্রাউজার",
+   "price": 20
+  },
+  {
+   "id": "jersey",
+   "icon": "🎽",
+   "name": "জার্সি",
+   "price": 20
+  },
+  {
+   "id": "panjabi",
+   "icon": "🥼",
+   "name": "পাঞ্জাবি",
+   "price": 20
+  },
+  {
+   "id": "lungi",
+   "icon": "🩳",
+   "name": "পায়জামা / লুঙ্গি",
+   "price": 20
+  },
+  {
+   "id": "sari",
+   "icon": "🥻",
+   "name": "শাড়ি",
+   "price": 20
+  },
+  {
+   "id": "bedsheet",
+   "icon": "🛏️",
+   "name": "বেডশিট",
+   "price": 20
+  },
+  {
+   "id": "towel",
+   "icon": "🧖",
+   "name": "তোয়ালে",
+   "price": 20
+  },
+  {
+   "id": "other",
+   "icon": "👗",
+   "name": "অন্যান্য পোশাক",
+   "price": 20
+  }
+ ],
+ "freeOffer": {
+  "everyItems": 10,
+  "freeItems": 1,
+  "text": "১০টি পোশাকে ১টি সম্পূর্ণ ফ্রি"
+ },
+ "ironOption": true
+}

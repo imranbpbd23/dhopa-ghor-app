@@ -250,11 +250,11 @@ footer{padding:14px 8px 4px;font-size:12px}
 </section>
 
 <section id="view-admin" class="page hidden"><h2 class="sec">🔐 গ্রাহক সেবা কেন্দ্র</h2>
-<h3 style="margin:6px 0 8px">👥 ব্যবহারকারী পরিসংখ্যান</h3><div id="adminUsers"></div>
+<h3 style="margin:6px 0 8px">👥 ব্যবহারকারী পরিসংখ্যান</h3><div id="fbAdminBox"></div><div id="adminUsers"></div>
 <div class="panel"><label style="margin-top:0">📅 তারিখ বেছে নিন</label>
 <input class="f" type="date" id="adminDate" onchange="adminDateChanged()"/>
 <div style="display:flex;gap:8px;margin-top:10px"><button class="btn ghost" style="flex:1" onclick="shiftAdminDate(-1)">◀ আগের দিন</button><button class="btn ghost" style="flex:1" onclick="adminToday()">আজ</button><button class="btn ghost" style="flex:1" onclick="shiftAdminDate(1)">পরের দিন ▶</button></div>
-<p style="font-size:12.5px;margin-bottom:0">অর্ডার এই ডিভাইসে সংরক্ষিত। সব গ্রাহকের অর্ডার একসঙ্গে পেতে সার্ভার যুক্ত করতে হবে।</p></div>
+<p style="font-size:12.5px;margin-bottom:0">সার্ভার যুক্ত থাকলে সব গ্রাহকের অর্ডার এখানে একসঙ্গে দেখা যাবে; না থাকলে অর্ডার এই ডিভাইসেই থাকে।</p></div>
 <div class="grid2" id="adminSummary"></div>
 <div class="chips" id="adminChips" style="margin-top:14px"></div>
 <h3 id="adminHead"></h3><div id="adminList"></div>
@@ -287,10 +287,211 @@ const HELPLINE_NUMBER="";                /* হেল্পলাইন নম�
 const WHATSAPP_NUMBER="";                /* WhatsApp নম্বর, যেমন 8801XXXXXXXXX */
 const ADMIN_PIN_SALT="dhopa-ghor-admin-v1:"; /* PIN plain text-এ নেই; salted SHA-256 hash দিয়ে যাচাই হয় */
 const ADMIN_PIN_HASH="a525ea88866c8778791deb8c5fa57c16d376641a7b1fa59e61023068a553f165";
-const APP_VERSION_CODE=1, APP_VERSION_NAME="1.0";
+const APP_VERSION_CODE=2, APP_VERSION_NAME="1.1";
 const REMOTE_PRICES_URL="https://raw.githubusercontent.com/imranbpbd23/dhopa-ghor-app/main/prices.json";              /* GitHub prices.json raw লিংক বসালে দাম আপডেট সবার কাছে যাবে */
 const UPDATE_CHECK_URL="https://raw.githubusercontent.com/imranbpbd23/dhopa-ghor-app/main/version.json";               /* GitHub version.json লিংক */
-const ORDER_API_URL="";                  /* পরে সার্ভার/অ্যাডমিন প্যানেলের API লিংক */
+const ORDER_API_URL="";
+
+/* ===== সার্ভার (Firebase Firestore) — অর্ডার কেন্দ্রীয়ভাবে দেখার ব্যবস্থা =====
+   MD-র Firebase প্রজেক্ট তৈরি হলে নিচের FIREBASE_CONFIG-এ মান বসালেই চালু হবে।
+   apiKey গোপন চাবি নয়, এটি প্রজেক্টের পরিচয় মাত্র; আসল নিরাপত্তা Firestore Rules-এ।
+   config খালি থাকলে অ্যাপ আগের মতোই লোকাল + WhatsApp পথে চলবে। */
+const FIREBASE_CONFIG={apiKey:"AIzaSyARyhX0vnV6sDqUCkUcXsIfK_4PcJ-Rc0c",authDomain:"nikhad-dhopa-apps.firebaseapp.com",projectId:"nikhad-dhopa-apps",storageBucket:"nikhad-dhopa-apps.firebasestorage.app",messagingSenderId:"948690847920",appId:"1:948690847920:web:92828a512dc8bb99579375"};
+const FIREBASE_ORDERS_COLLECTION="dhopa_orders";
+const FIREBASE_STATUS_COLLECTION="dhopa_order_status";
+function fbConfigured(){return !!(FIREBASE_CONFIG.apiKey&&FIREBASE_CONFIG.projectId)}
+function fbBase(){return "https://firestore.googleapis.com/v1/projects/"+encodeURIComponent(FIREBASE_CONFIG.projectId)+"/databases/(default)/documents"}
+function fsVal(v){
+  if(v===null||v===undefined)return{nullValue:null};
+  if(typeof v==="boolean")return{booleanValue:v};
+  if(typeof v==="number")return Number.isInteger(v)?{integerValue:String(v)}:{doubleValue:v};
+  if(Array.isArray(v))return{arrayValue:{values:v.map(fsVal)}};
+  if(typeof v==="object"){const f={};Object.keys(v).forEach(k=>{if(v[k]!==undefined)f[k]=fsVal(v[k])});return{mapValue:{fields:f}}}
+  return{stringValue:String(v)};
+}
+function fsUnval(v){
+  if(!v||typeof v!=="object")return null;
+  if("stringValue"in v)return v.stringValue;
+  if("integerValue"in v)return Number(v.integerValue);
+  if("doubleValue"in v)return Number(v.doubleValue);
+  if("booleanValue"in v)return v.booleanValue;
+  if("nullValue"in v)return null;
+  if("timestampValue"in v)return v.timestampValue;
+  if("arrayValue"in v)return (v.arrayValue.values||[]).map(fsUnval);
+  if("mapValue"in v){const o={},f=v.mapValue.fields||{};Object.keys(f).forEach(k=>o[k]=fsUnval(f[k]));return o}
+  return null;
+}
+function fsFields(obj){const f={};Object.keys(obj).forEach(k=>{if(obj[k]!==undefined&&k[0]!=="_")f[k]=fsVal(obj[k])});return f}
+function fsDocObj(doc){
+  const o={},f=(doc&&doc.fields)||{};
+  Object.keys(f).forEach(k=>o[k]=fsUnval(f[k]));
+  if(doc&&doc.name)o._docId=doc.name.split("/").pop();
+  return o;
+}
+async function fbFetch(url,opts,timeoutMs){
+  opts=opts||{};const ctl=(typeof AbortController!=="undefined")?new AbortController():null;
+  const t=ctl?setTimeout(()=>ctl.abort(),timeoutMs||12000):null;
+  try{return await fetch(url,Object.assign({},opts,ctl?{signal:ctl.signal}:{}))}
+  finally{if(t)clearTimeout(t)}
+}
+function fbRandomId(){
+  try{const a=new Uint8Array(18);crypto.getRandomValues(a);
+    return Array.from(a).map(b=>b.toString(16).padStart(2,"0")).join("")}catch(e){}
+  return Date.now().toString(36)+Math.random().toString(36).slice(2)+Math.random().toString(36).slice(2);
+}
+async function fbSha256(text){
+  try{
+    if(typeof crypto!=="undefined"&&crypto.subtle&&typeof TextEncoder!=="undefined"){
+      const buf=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(text));
+      return Array.from(new Uint8Array(buf)).map(b=>b.toString(16).padStart(2,"0")).join("");
+    }
+  }catch(e){}
+  return (typeof sha256HexFallback==="function")?sha256HexFallback(text):"";
+}
+function fbOrderPhone(o){return String((o.customer&&o.customer.phone)||"").replace(/\D/g,"")}
+function fbStatusPayload(o){
+  return {orderId:String(o.id),stage:(o.stage===undefined?null:o.stage),
+    status:o.status||"",currentLocation:o.currentLocation||"",
+    cancelled:!!o.cancelled,updatedAt:new Date().toISOString()};
+}
+async function fbCreateDoc(collection,docId,data){
+  const url=fbBase()+"/"+collection+"?documentId="+encodeURIComponent(docId)+"&key="+encodeURIComponent(FIREBASE_CONFIG.apiKey);
+  const r=await fbFetch(url,{method:"POST",headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({fields:fsFields(data)})});
+  if(r.ok||r.status===409)return true; /* 409 = আগেই তৈরি, retry-তে ঠিক আছে */
+  throw new Error("Firestore "+r.status);
+}
+/* অর্ডার সার্ভারে পাঠানো: পুরো অর্ডার (শুধু অ্যাডমিন দেখতে পারবেন) +
+   আলাদা স্ট্যাটাস ডক (নাম/ঠিকানা ছাড়া, অর্ডার নম্বর+মোবাইল জানলেই গ্রাহক দেখতে পারবেন) */
+async function syncOrderToServer(o){
+  if(!fbConfigured()||!o)return false;
+  try{
+    if(!o._docId)o._docId=fbRandomId();
+    const data=Object.assign({},o);delete data._docId;delete data.serverSynced;
+    await fbCreateDoc(FIREBASE_ORDERS_COLLECTION,o._docId,data);
+    const sid=await fbSha256(String(o.id)+"|"+fbOrderPhone(o));
+    if(sid)await fbCreateDoc(FIREBASE_STATUS_COLLECTION,sid,fbStatusPayload(o));
+    o.serverSynced=true;return true;
+  }catch(e){o.serverSynced=false;return false}
+}
+let fbSyncing=false;
+async function syncPendingOrders(){
+  if(!fbConfigured()||fbSyncing||typeof orders==="undefined")return;
+  const pending=orders.filter(o=>o&&!o.serverSynced&&!o._server);
+  if(!pending.length)return;fbSyncing=true;
+  try{for(const o of pending){await syncOrderToServer(o)}try{save()}catch(e){}}catch(e){}
+  fbSyncing=false;
+}
+/* গ্রাহকের ট্র্যাকিং: সার্ভার থেকে সর্বশেষ ধাপ/অবস্থান আনা */
+const fbRefreshing={};
+async function refreshOrderStatus(id){
+  if(!fbConfigured()||fbRefreshing[id]||typeof orders==="undefined")return;
+  const o=orders.find(x=>String(x.id)===String(id));if(!o)return;
+  fbRefreshing[id]=true;
+  try{
+    const sid=await fbSha256(String(o.id)+"|"+fbOrderPhone(o));if(!sid)return;
+    const url=fbBase()+"/"+FIREBASE_STATUS_COLLECTION+"/"+sid+"?key="+encodeURIComponent(FIREBASE_CONFIG.apiKey);
+    const r=await fbFetch(url,{});if(!r.ok)return;
+    const st=fsDocObj(await r.json());
+    const changed=(st.stage!==undefined&&st.stage!==null&&st.stage!==o.stage)||
+      (st.currentLocation&&st.currentLocation!==o.currentLocation)||(!!st.cancelled!==!!o.cancelled);
+    if(st.stage!==undefined&&st.stage!==null)o.stage=st.stage;
+    if(st.status)o.status=st.status;
+    if(st.currentLocation)o.currentLocation=st.currentLocation;
+    o.cancelled=!!st.cancelled;
+    try{save()}catch(e){}
+    if(changed&&typeof openOrder==="function")openOrder(id);
+  }catch(e){}finally{delete fbRefreshing[id]}
+}
+/* অ্যাডমিন লগইন (Firebase Auth, ইমেইল+পাসওয়ার্ড) — PIN-এর পাশাপাশি সার্ভারের জন্য */
+function fbAdminToken(){
+  try{const t=JSON.parse(sessionStorage.getItem("fb-admin")||"null");
+    if(t&&t.idToken&&t.expiresAt>Date.now()+60000)return t.idToken}catch(e){}
+  return "";
+}
+async function fbAdminSignIn(){
+  const email=(document.getElementById("fbAdminEmail")||{}).value||"";
+  const pass=(document.getElementById("fbAdminPass")||{}).value||"";
+  if(!email.trim()||!pass){toast("অ্যাডমিন ইমেইল ও পাসওয়ার্ড দিন");return}
+  try{
+    const r=await fbFetch("https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key="+
+      encodeURIComponent(FIREBASE_CONFIG.apiKey),
+      {method:"POST",headers:{"Content-Type":"application/json"},
+       body:JSON.stringify({email:email.trim(),password:pass,returnSecureToken:true})});
+    const d=await r.json();
+    if(!r.ok||!d.idToken)throw new Error("login");
+    sessionStorage.setItem("fb-admin",JSON.stringify({idToken:d.idToken,refreshToken:d.refreshToken,
+      email:d.email,expiresAt:Date.now()+(Number(d.expiresIn||3600)*1000)}));
+    toast("✅ সার্ভারে লগইন হয়েছে");
+    renderAdmin();fetchServerOrders();
+  }catch(e){toast("❌ লগইন হয়নি — ইমেইল/পাসওয়ার্ড যাচাই করুন")}
+}
+function fbAdminSignOut(){try{sessionStorage.removeItem("fb-admin")}catch(e){}renderAdmin()}
+function fbAdminHtml(){
+  if(!fbConfigured())return `<div class="panel" style="margin:10px 0"><b>🖥️ সার্ভার এখনো যুক্ত হয়নি</b>
+    <p style="margin:6px 0 0;line-height:1.6">এখন অর্ডার এই ডিভাইসেই থাকে ও WhatsApp-এ আসে। সার্ভার (Firebase) যুক্ত হলে সব ফোনের অর্ডার এখানে একসঙ্গে দেখা যাবে।</p></div>`;
+  if(!fbAdminToken())return `<div class="panel" style="margin:10px 0"><b>🖥️ সার্ভারের অর্ডার দেখতে অ্যাডমিন লগইন করুন</b>
+    <label>অ্যাডমিন ইমেইল</label><input class="f" id="fbAdminEmail" type="email" autocomplete="username" placeholder="admin@example.com"/>
+    <label>পাসওয়ার্ড</label><input class="f" id="fbAdminPass" type="password" autocomplete="current-password"/>
+    <button class="btn primary" style="margin-top:10px" onclick="fbAdminSignIn()">সার্ভারে লগইন করুন</button></div>`;
+  return `<div class="panel" style="margin:10px 0"><b>🖥️ সার্ভার যুক্ত আছে</b>
+    <p style="margin:6px 0">সব ফোনের অর্ডার এখানে আসবে। কনফার্ম/ধাপ বদলালে গ্রাহকের ট্র্যাকিংয়েও আপডেট যাবে।</p>
+    <div style="display:flex;gap:8px;flex-wrap:wrap">
+    <button class="btn primary" onclick="fetchServerOrders()">🔄 সার্ভার থেকে অর্ডার আনুন</button>
+    <button class="btn ghost" onclick="fbAdminSignOut()">সার্ভার লগআউট</button></div></div>`;
+}
+/* সার্ভারের সব অর্ডার এনে লোকাল তালিকার সঙ্গে মেলানো (সার্ভারেরটাই চূড়ান্ত) */
+async function fetchServerOrders(){
+  if(!fbConfigured())return;
+  const token=fbAdminToken();
+  if(!token){toast("আগে সার্ভারে অ্যাডমিন লগইন করুন");return}
+  try{
+    const url=fbBase()+"/"+FIREBASE_ORDERS_COLLECTION+
+      "?pageSize=300&orderBy="+encodeURIComponent("createdAt desc")+
+      "&key="+encodeURIComponent(FIREBASE_CONFIG.apiKey);
+    const r=await fbFetch(url,{headers:{"Authorization":"Bearer "+token}});
+    if(r.status===401||r.status===403){fbAdminSignOut();toast("সার্ভার লগইন মেয়াদ শেষ — আবার লগইন করুন");return}
+    if(!r.ok)throw new Error("list "+r.status);
+    const d=await r.json();
+    const server=(d.documents||[]).map(fsDocObj).filter(o=>o.id);
+    server.forEach(so=>{
+      so._server=true;so.serverSynced=true;
+      const i=orders.findIndex(x=>String(x.id)===String(so.id));
+      if(i>=0)orders[i]=Object.assign({},orders[i],so);else orders.push(so);
+    });
+    orders.sort((a,b)=>String(b.createdAt||"").localeCompare(String(a.createdAt||"")));
+    try{save()}catch(e){}
+    renderAdmin();if(typeof renderOrders==="function")renderOrders();
+    toast("✅ সার্ভার থেকে "+server.length+"টি অর্ডার আনা হয়েছে");
+  }catch(e){toast("❌ সার্ভার থেকে অর্ডার আনা যায়নি — ইন্টারনেট যাচাই করুন")}
+}
+/* অ্যাডমিনের কনফার্ম/ধাপ/বাতিল সার্ভারে ফেরত পাঠানো */
+async function pushAdminOrderUpdate(o){
+  if(!fbConfigured()||!o||!o._docId)return;
+  const token=fbAdminToken();
+  if(!token){toast("⚠️ সার্ভারে আপডেট যায়নি — অ্যাডমিন লগইন করুন");return}
+  try{
+    const data=Object.assign({},o);delete data._docId;delete data._server;delete data.serverSynced;
+    const mask=Object.keys(data).filter(k=>data[k]!==undefined)
+      .map(k=>"updateMask.fieldPaths="+encodeURIComponent(k)).join("&");
+    const url=fbBase()+"/"+FIREBASE_ORDERS_COLLECTION+"/"+encodeURIComponent(o._docId)+
+      "?"+mask+"&key="+encodeURIComponent(FIREBASE_CONFIG.apiKey);
+    const r=await fbFetch(url,{method:"PATCH",
+      headers:{"Content-Type":"application/json","Authorization":"Bearer "+token},
+      body:JSON.stringify({fields:fsFields(data)})});
+    if(!r.ok)throw new Error("patch "+r.status);
+    const sid=await fbSha256(String(o.id)+"|"+fbOrderPhone(o));
+    if(sid){
+      const sp=fbStatusPayload(o);
+      const smask=Object.keys(sp).map(k=>"updateMask.fieldPaths="+encodeURIComponent(k)).join("&");
+      await fbFetch(fbBase()+"/"+FIREBASE_STATUS_COLLECTION+"/"+sid+"?"+smask+
+        "&key="+encodeURIComponent(FIREBASE_CONFIG.apiKey),
+        {method:"PATCH",headers:{"Content-Type":"application/json","Authorization":"Bearer "+token},
+         body:JSON.stringify({fields:fsFields(sp)})});
+    }
+  }catch(e){toast("⚠️ সার্ভারে আপডেট পাঠানো যায়নি — ইন্টারনেট যাচাই করে আবার চেষ্টা করুন")}
+}
+                  /* পরে সার্ভার/অ্যাডমিন প্যানেলের API লিংক */
 const SERVICE_DIVISIONS=["POM পূর্ব","POM দক্ষিণ","POM উত্তর","POM পশ্চিম"]; /* বর্তমানে শুধু DMP-র এই ৪ POM ডিভিশন; পরে আপডেটে তালিকা বাড়ালেই সারা বাংলাদেশে চালু হবে */
 const PACKAGES=[{name:"সিলভার প্যাকেজ",items:30,price:540,desc:"মাসে ৩০টি পোশাক ধোয়া+আয়রন"},{name:"গোল্ড প্যাকেজ",items:60,price:990,desc:"মাসে ৬০টি পোশাক ধোয়া+আয়রন, পিকআপ ফ্রি"}]; /* মাসিক প্যাকেজ — দাম বদলাতে এখানে বদলান */
 const GARMENT_CATS={pshirt:"police",ppant:"police",pcap:"police",jacket:"police",cshirt:"civil",cpant:"civil",tshirt:"civil",trouser:"civil",jersey:"civil",panjabi:"civil",sari:"civil",lungi:"civil",bedsheet:"home",towel:"home",other:"home"};
@@ -387,7 +588,7 @@ pickupDate:pd,pickupSlot:document.getElementById("pickSlot").value,address:addr,
 note:document.getElementById("orderNote").value.trim(),stage:1,currentLocation:LOCATIONS[1],
 expectedFrom:isoLocal(addWorkingDays(new Date(pd+"T00:00:00"),ex?1:3)),expectedTo:isoLocal(addWorkingDays(new Date(pd+"T00:00:00"),ex?2:4))};
 orders.unshift(o);save();qty={};iron={};
-if(ORDER_API_URL){fetch(ORDER_API_URL,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(o)}).catch(()=>{})}
+if(fbConfigured()){syncOrderToServer(o).then(()=>save())}else if(ORDER_API_URL){fetch(ORDER_API_URL,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(o)}).catch(()=>{})}
 const wa=WHATSAPP_NUMBER?`<a class="btn wa full" style="margin-top:10px" target="_blank" href="https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent(orderText(o))}">💬 WhatsApp-এ অর্ডার পাঠান</a>`:"";
 document.getElementById("view-success").innerHTML=`<div class="panel success confetti"><i style="left:0%;background:#f97316;animation-delay:0.0s"></i><i style="left:7%;background:#ec4899;animation-delay:0.18s"></i><i style="left:14%;background:#22c55e;animation-delay:0.36s"></i><i style="left:21%;background:#0ea5e9;animation-delay:0.54s"></i><i style="left:28%;background:#f59e0b;animation-delay:0.72s"></i><i style="left:35%;background:#7c3aed;animation-delay:0.8999999999999999s"></i><i style="left:42%;background:#f97316;animation-delay:1.08s"></i><i style="left:49%;background:#ec4899;animation-delay:1.26s"></i><i style="left:56%;background:#22c55e;animation-delay:1.44s"></i><i style="left:63%;background:#0ea5e9;animation-delay:1.6199999999999999s"></i><i style="left:70%;background:#f59e0b;animation-delay:1.7999999999999998s"></i><i style="left:77%;background:#7c3aed;animation-delay:1.98s"></i><i style="left:84%;background:#f97316;animation-delay:2.16s"></i><i style="left:91%;background:#ec4899;animation-delay:2.34s"></i><i style="left:98%;background:#22c55e;animation-delay:2.52s"></i><i style="left:105%;background:#0ea5e9;animation-delay:2.6999999999999997s"></i><i style="left:112%;background:#f59e0b;animation-delay:2.88s"></i><i style="left:119%;background:#7c3aed;animation-delay:3.06s"></i><div class="big">✅</div><h2>আপনার অর্ডারটি গ্রহণ করা হয়েছে</h2>
 <div class="orderid">অর্ডার নম্বর: ${o.id}</div>
@@ -398,7 +599,7 @@ document.getElementById("view-success").innerHTML=`<div class="panel success con
 showView("success")}
 function orderText(o){return `ধোপা ঘর অর্ডার ${o.id}\nনাম: ${o.customer.name}\nমোবাইল: ${o.customer.phone}\n${o.customer.type==="police"?"ডিভিশন: "+(o.customer.division||"")+"\nপদবি: "+o.customer.rank+"\nইউনিট: "+o.customer.unit+"\n":""}পোশাক:\n${o.items.map(i=>"- "+i.name+" × "+i.qty+" ("+ironLabel(i)+") = ৳"+(i.qty*i.price)).join("\n")}\nমোট পোশাক: ${o.count}টি\nধোয়া+আয়রন: ৳${o.subtotal}${o.freeCount?"\n🎁 ফ্রি পোশাক: "+o.freeCount+"টি, ছাড়: −৳"+o.discount:""}\nপিকআপ চার্জ: ${o.pickupCharge===0?"ফ্রি":"৳"+o.pickupCharge}${o.expressCharge?"\nএক্সপ্রেস চার্জ: ৳"+o.expressCharge:""}\nপিকআপ: ${o.pickupDate} ${o.pickupSlot}\nঠিকানা: ${o.address}\nসর্বমোট: ৳${o.total}`}
 function stageBadge(o){if(o.stage===-1)return `<span class="status">❌ বাতিল</span>`;return `<span class="status ${o.stage===6?"ready":""}">${o.stage===6?"🎉 প্রস্তুত":esc(STAGES[o.stage])}</span>`}
-function renderOrders(){const el=document.getElementById("orderList");
+function renderOrders(){syncPendingOrders();const el=document.getElementById("orderList");
 el.innerHTML=orders.length?orders.map(o=>`<div class="ordercard" onclick="openOrder('${o.id}')">
 <div style="display:flex;justify-content:space-between;gap:8px"><b>${o.id}</b>${stageBadge(o)}</div>
 <p style="color:var(--mut);margin:7px 0">${o.items.map(i=>esc(i.name)+" ×"+fmt(i.qty)).join(", ")}</p>
@@ -407,7 +608,7 @@ el.innerHTML=orders.length?orders.map(o=>`<div class="ordercard" onclick="openOr
 :`<div class="empty"><div style="font-size:44px">🧺</div><b>এখনো কোনো অর্ডার নেই</b><p>পোশাক ধোয়ার অর্ডার করতে নিচের বাটনে চাপ দিন</p><button class="btn blue" onclick="showView('order')">অর্ডার করুন</button></div>`}
 function contactBtns(o){let h="";if(HELPLINE_NUMBER)h+=`<a class="btn blue" href="tel:${HELPLINE_NUMBER}">📞 কল করুন</a>`;
 if(WHATSAPP_NUMBER)h+=`<a class="btn wa" target="_blank" href="https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent("আসসালামু আলাইকুম, আমার ধোপা ঘর অর্ডার "+o.id+"-এর অবস্থা জানতে চাই।")}">💬 WhatsApp</a>`;return h}
-function openOrder(id){const o=orders.find(x=>x.id===id);if(!o)return;
+function openOrder(id){const o=orders.find(x=>x.id===id);if(!o)return;refreshOrderStatus(id);
 const tl=STAGES.map((s,i)=>{const cls=o.stage===-1?"":(i<o.stage?"done":i===o.stage?"cur":"");
 return `<div class="tl ${cls}"><div class="dotcol"><div class="dot">${i<o.stage?"✓":i===o.stage?"●":fmt(i+1)}</div>${i<STAGES.length-1?'<div class="line"></div>':""}</div><div class="tx">${esc(s)}</div></div>`}).join("");
 document.getElementById("view-detail").innerHTML=`<button class="btn ghost" style="margin:14px 0" onclick="showView('orders')">← আমার অর্ডার</button>
@@ -543,7 +744,7 @@ document.getElementById("adminUsers").innerHTML=`
 </div>
 <p style="font-weight:800;margin:12px 0 6px">ব্যবহারকারীদের তালিকা</p>${list}
 <p style="font-size:12.5px;color:var(--mut)">ℹ️ এখন এই হিসাব এই ডিভাইসে লগইন করা ব্যবহারকারীদের। সার্ভার (ORDER_API_URL) যুক্ত হলে সব গ্রাহকের হিসাব একসঙ্গে কেন্দ্রীয়ভাবে দেখা যাবে।</p>`}
-function renderAdmin(){if(!adminUnlocked)return;armAdminTimer();renderUserStats();
+function renderAdmin(){if(!adminUnlocked)return;armAdminTimer();renderUserStats();document.getElementById("fbAdminBox").innerHTML=fbAdminHtml();
 document.getElementById("adminDate").value=adminSelDate;
 const dayOrders=orders.filter(o=>orderDay(o)===adminSelDate);
 const sum=(list)=>list.filter(o=>o.stage>=0).reduce((a,o)=>a+o.total,0);
@@ -572,7 +773,7 @@ ${STAGES.map((s,i)=>`<option value="${i}" ${o.stage===i?"selected":""}>${esc(s)}
 function setStage(id,stage){const o=orders.find(x=>x.id===id);if(!o)return;
 if(stage===-1&&!confirm("অর্ডারটি বাতিল করবেন?")){renderAdmin();return}
 o.stage=stage;o.currentLocation=stage===-1?"বাতিল":LOCATIONS[stage];if(stage===2)o.confirmedAt=new Date().toISOString();if(stage===6)o.readyAt=new Date().toISOString();
-save();renderAdmin();toast(stage===6?"গ্রাহককে জানানো হয়েছে: পোশাক প্রস্তুত 🎉":"অর্ডারের অবস্থা আপডেট হয়েছে")}
+ save();pushAdminOrderUpdate(o);renderAdmin();toast(stage===6?"গ্রাহককে জানানো হয়েছে: পোশাক প্রস্তুত 🎉":"অর্ডারের অবস্থা আপডেট হয়েছে")}
 /* Remote prices/update */
 async function remoteInit(){try{if(REMOTE_PRICES_URL){const r=await fetch(REMOTE_PRICES_URL);if(r.ok){const d=await r.json();if(Array.isArray(d.garments)&&d.garments.length){const local={};GARMENTS.forEach(g=>local[g.id]=g);GARMENTS=d.garments.map(g=>Object.assign({},local[g.id]||{},g,{img:g.img||(local[g.id]||{}).img,icon:g.icon||(local[g.id]||{}).icon}))}}}}catch(e){}
 try{if(UPDATE_CHECK_URL){const r=await fetch(UPDATE_CHECK_URL);if(r.ok){const d=await r.json();if(d.versionCode>APP_VERSION_CODE){document.getElementById("updateVer").textContent="v"+(d.versionName||"");window._updateUrl=d.apkUrl;document.getElementById("updateBanner").classList.add("show")}}}}catch(e){}}

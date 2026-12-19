@@ -1,6 +1,6 @@
 {
- "versionCode": 1,
- "versionName": "1.0",
- "apkUrl": "https://github.com/imranbpbd23/dhopa-ghor-app/releases/download/v1.0/DhopaGhor-v1.0.apk",
- "notes": "ধোপা ঘর অ্যাপের প্রথম সংস্করণ"
+ "versionCode": 2,
+ "versionName": "1.1",
+ "apkUrl": "https://github.com/imranbpbd23/dhopa-ghor-app/releases/download/v1.1/DhopaGhor-v1.1.apk",
+ "notes": "সার্ভার যুক্ত হয়েছে — এখন সব ফোনের অর্ডার এক জায়গায় দেখা ও কনফার্ম করা যাবে"
 }
